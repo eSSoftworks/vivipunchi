@@ -9,7 +9,7 @@
   var status=document.getElementById("splashStatus");
   /* un segno lasciato all'avvio: se resta, la volta prima la memoria non e bastata */
   try{window.__vpLite=localStorage.getItem("viviPunchi-avvio")==="1"||localStorage.getItem("viviPunchi-leggero")==="1";if(window.__vpLite)localStorage.setItem("viviPunchi-leggero","1");}catch(e){}
-  var t0=0,dismissed=false,bootDone=false,started=false;
+  var t0=0,dismissed=false,bootDone=false,started=false,shown=0,timer=0;
   window.__bootStarted=true;
   /* respiro per il thread principale durante la costruzione:
      se l'ultimo blocco e durato piu di ~14ms si cede il passo,
@@ -17,12 +17,15 @@
   var lastYield=performance.now();
   /* barra vera: conta i pezzi di casa costruiti, poi le preparazioni grafiche */
   var pct=0,yields=0,fill=document.getElementById("splashFill");
-  function prog(k){k=Math.min(1,k);if(k<=pct)return;pct=k;if(!started)return;
+  function prog(k){k=Math.min(1,k);if(k>pct)pct=k;}
+  /* la barra sale con calma fino al punto vero, anche se durante il video il gioco e gia andato avanti */
+  function barra(){shown=Math.min(pct,shown+Math.max(0.004,(pct-shown)*0.09));var k=shown;
     if(fill)fill.style.transform="translateZ(0) scaleX("+k.toFixed(3)+")";
-    if(status)status.textContent=(k<0.3?"Costruisco la casa":k<0.62?"Sistemo mobili e giardino":k<0.85?"Preparo colori e luci":"Sveglio Punchi")+"\u2026 "+Math.round(k*100)+"%";}
+    if(status&&!dismissed)status.textContent=(k<0.3?"Costruisco la casa":k<0.62?"Sistemo mobili e giardino":k<0.85?"Preparo colori e luci":"Sveglio Punchi")+"\u2026 "+Math.round(k*100)+"%";
+    if(k>=1&&dismissed)clearInterval(timer);}
   window.__vpProg=function(k){prog(0.62+0.38*k);};
   window.__vpYield=function(){
-    yields++;prog(0.62*Math.min(1,yields/163));
+    yields++;prog(0.62*Math.min(1,yields/168));
     var now=performance.now();
     if(now-lastYield<8)return Promise.resolve();
     lastYield=now;
@@ -37,7 +40,7 @@
     var AC=window.AudioContext||window.webkitAudioContext;
     if(!AC){jingleDone=true;return;}
     var ctx;
-    try{ctx=new AC();}catch(e){jingleDone=true;return;}
+    try{ctx=window.__vpAC||new AC();}catch(e){jingleDone=true;return;}
     var play=function(){
       if(jingleDone)return;jingleDone=true;
       var t=ctx.currentTime+0.03;
@@ -91,11 +94,10 @@
       removeEventListener("keydown",jingleUnlock);
       jingleUnlock=null;jingleDone=true;
     }
-    if(status)status.textContent=bootDone?"Pronto!":"La casa si sta preparando…";
-    if(!bootDone&&!window.__platformChoice){
-      var sub=document.getElementById("platformSub");
-      if(sub)sub.textContent="Un attimo, carico la casa di Punchi…";
-    }
+    if(status)status.textContent="Pronto!";
+    /* solo adesso il gioco e pronto davvero: riceve la scelta fatta prima */
+    window.__platformChoice=window.__vpPick;
+    try{if(window.__choosePlatform)window.__choosePlatform(window.__vpPick);}catch(e){console.error(e);}
     if(splash){
       splash.classList.add("ready");
       setTimeout(function(){
@@ -105,13 +107,9 @@
     }
   }
   function finish(){
-    bootDone=true;
-    if(dismissed&&!window.__platformChoice){
-      var sub=document.getElementById("platformSub");
-      if(sub)sub.textContent="Come vuoi giocare?";
-    }
+    bootDone=true;prog(1);if(!t0)return;
     /* il logo resta finche tutto e pronto davvero */
-    var wait=Math.max(150,2900-(performance.now()-t0));prog(1);
+    var wait=Math.max(150,2900-(performance.now()-t0));
     setTimeout(dismiss,wait);
   }
   function boot(){
@@ -138,19 +136,17 @@
     }
     boot();
   }
-  /* Ordine di avvio: su smartphone e tablet prima si sceglie da
-     quale app giocare, poi parte il caricamento con logo e
-     musichetta, una sola volta. Su PC nessuna scelta e il
-     caricamento parte subito. I file del gioco intanto si
-     scaricano in parallelo, cosi dopo la scelta l'attesa resta
-     entro 3 secondi. */
+  /* Ordine di avvio, uguale ovunque: si sceglie il dispositivo, si vede il
+     logo eSSoftworks mentre il gioco si carica, poi il logo di viviPunchi
+     con la barra e la musichetta, e infine l'intro. */
+  function mostra(){
+    if(t0)return;t0=performance.now();timer=setInterval(barra,40);jingle();if(bootDone)finish();
+  }
   function startSplash(){
     if(started)return;started=true;
-    t0=performance.now();
     if(splash)splash.style.display="";
-    jingle();
-    var p0=pct;pct=0;prog(Math.max(p0,0.02));
-    tryBoot();
+    prog(0.02);tryBoot();
+    if(window.__teamPlay)window.__teamPlay(mostra);else mostra();
   }
   window.__startSplash=startSplash;
   var ua=navigator.userAgent||"";
@@ -168,15 +164,12 @@
   var alreadyChose=/(^|[#&])gioca\b/.test(location.hash||"")||
     /(^|[?&])gioca(=|&|$)/.test(location.search||"");
   window.__vpNeedAppChoice=!!((ios||android||coarse)&&!alreadyChose);
-  if(window.__vpNeedAppChoice){
-    if(splash)splash.style.display="none";
-    /* mentre si sceglie l'app la casa si prepara gia in sottofondo */
-    (function pre(){
-      if(started||window.__bootP)return;
-      if(!window.THREE||typeof window.__bootGame!=="function"){setTimeout(pre,60);return;}
-      setTimeout(function(){if(started||window.__bootP)return;
-        try{localStorage.setItem('viviPunchi-avvio','1');}catch(e){}window.__bootP=window.__bootGame();window.__bootP.then(function(){if(window.__vpWarm)return window.__vpWarm();}).catch(function(){});},350);
-    })();
-  }
-  else startSplash();
+  if(splash)splash.style.display="none";
+  /* mentre si sceglie, la casa si prepara gia in sottofondo */
+  (function pre(){
+    if(started||window.__bootP)return;
+    if(!window.THREE||typeof window.__bootGame!=="function"){setTimeout(pre,60);return;}
+    setTimeout(function(){if(started||window.__bootP)return;
+      try{localStorage.setItem('viviPunchi-avvio','1');}catch(e){}window.__bootP=window.__bootGame();window.__bootP.then(function(){if(window.__vpWarm)return window.__vpWarm();}).catch(function(){});},350);
+  })();
 })();
