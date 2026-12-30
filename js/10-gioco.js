@@ -6867,7 +6867,7 @@ function updateLitterNeed(dt){
   while(need.penaltyT>=10){
     need.penaltyT-=10;
     var beforeStress=G.stress;
-    G.stress=clamp(G.stress+1,0,100);
+
     need.stressLost=(need.stressLost||0)+(G.stress-beforeStress);
     if(typeof checkVet==="function")checkVet();
     if(G.vetT>0)break;
@@ -11303,7 +11303,7 @@ function vomitEvent(){
   G.needs.food=55;G.hungerRef=55;G.hungryAlert=false;
   addHappiness(-10);
   G.needs.fun=clamp(G.needs.fun-18,0,100);
-  G.stress=clamp(G.stress+10,0,100);
+
   G.sickT=1.2;
   noiseBurst(0.35,0.16,600);tone(300,140,0.45,"sawtooth",0.05);
   meowVoice({f0:620,f1:380,dur:0.7,type:"sine",rough:0.3,reps:1});
@@ -11763,22 +11763,10 @@ function updateCat(dt){
     G.lifeMax=100;G.life=clamp(G.life-dt/300,0,100);
     /* stress e tetto massimo della salute:
        infelice -> max 75, stressato/impaurito -> max 50, calma -> risale a 100 */
-    if(inPlayroom(p.x,p.z))G.stress=clamp(G.stress-0.5*dt,0,100);
-    else if(minNeed<20)G.stress=clamp(G.stress+0.55*dt,0,100);
-    else G.stress=clamp(G.stress-0.5*dt,0,100);
+    if(PX.stress)PX.stress(dt); /* regole in 58_regole.js */
     /* senza riposare in cuccia lo stress sale: dopo 10 missioni
        piano, dopo 15 piu in fretta (riposo consigliato ogni
        10/15 missioni, spiegato nel Menu dei Tutorial) */
-    if(G.pose!=="sleep"&&!G.resting&&!inPlayroom(p.x,p.z)){
-      if((G.missionsSinceRest||0)>=15)
-        G.stress=clamp(G.stress+0.8*dt,0,100);
-      else if((G.missionsSinceRest||0)>=10)
-        G.stress=clamp(G.stress+0.35*dt,0,100);
-    }
-    /* vento forte all'esterno: stress piano finche si resta fuori */
-    if(catIsOutside()&&!catOnBalcony()&&window.__vpWeatherKind&&
-       window.__vpWeatherKind()==="vento")
-      G.stress=clamp(G.stress+0.5*dt,0,100);
     checkVet();
     /* eventi sonori che spaventano: temporale, aspirapolvere, abbaio fuori.
        In cuccia prima del risveglio il timer resta fermo: nessun
@@ -11787,7 +11775,6 @@ function updateCat(dt){
       G.stressEventT-=dt;
       if(G.stressEventT<=0){
         G.stressEventT=rand(80,150);
-        stressEvent();
       }
     }
     /* allerta fame: -10 punti dall'ultimo pasto o fame bassa ->
@@ -12237,7 +12224,7 @@ function updateToys(dt){
        15-35 cm, mai metri e metri. */
     var d=dist2d(p.x,p.z,cat.position.x,cat.position.z);
     var minD=t.r+0.30;
-    if(t.pushable){
+    if(false){ /* mai spostati camminandoci contro: si muovono solo con Cerchio */
       t.squeakCd=Math.max(0,(t.squeakCd||0)-dt);
       t.pushCd=Math.max(0,(t.pushCd||0)-dt);
       if(d<minD&&cat.position.y<0.6&&!G.cine&&!G.held&&
@@ -16273,29 +16260,22 @@ function ownerTargetPoint(){
   if(ai.activity&&ai.phase==="go")return ai.activity.approach;
   return null;
 }
-function ownerCrossingDoor(d){
-  /* true solo se il padrone sta davvero attraversando questa porta:
-     meta dall'altra parte, oppure è già nel varco. Appena entra in
-     una camera la meta è dalla sua parte e la porta si richiude
-     automaticamente dietro di lui, mai bloccata aperta. */
-  if(G.tutorial||Math.abs(owner.position.y)>=0.6)return false;
-  var dd=dist2d(owner.position.x,owner.position.z,d.x,d.z);
-  if(dd>1.7)return false;
-  var t=ownerTargetPoint(),off=Math.abs(owner.position.z-d.z);
-  if(Math.abs(owner.position.x-d.x)<0.75&&off<0.40)return true; /* e proprio nel varco */
-  if(!t)return false;
-  var q=ownerAI.queue&&ownerAI.queue[0]||t; /* si apre solo per chi deve ancora attraversarla */
-  return (owner.position.z<d.z)!==(t[1]<d.z)&&((owner.position.z<d.z)!==(q[1]<d.z)||Math.hypot(q[0]-d.x,q[1]-d.z)<0.9);
+/* il padrone sta per attraversare questo varco? Si guarda tutto il suo percorso, non solo la meta:
+   da una stanza a un'altra sullo stesso lato del corridoio le porte da aprire sono due */
+function ownerPassa(asse,c,centro,largo){
+  if(G.tutorial||Math.abs(owner.position.y)>=0.6||!owner.visible)return false;
+  var o=owner.position,q=asse==="z",x=q?o.x:o.z,z=q?o.z:o.x,off=Math.abs(z-c),lat=Math.abs(x-centro);
+  if(off>2.1||lat>2.6)return false;
+  if(lat<largo&&off<0.45)return true;
+  var ai=ownerAI,L=ai.queue&&ai.queue.length?ai.queue:ai.activity&&ai.phase==="go"?[ai.activity.approach]:[],a=x,b=z,len=0;
+  for(var i=0;i<L.length&&len<2.8;i++){var u=q?L[i][0]:L[i][1],v=q?L[i][1]:L[i][0];
+    if((b<c)!==(v<c)){var k=(c-b)/(v-b||1e-6);return Math.abs(a+(u-a)*k-centro)<largo+0.35&&len+Math.hypot(u-a,v-b)*k<1.9;}
+    len+=Math.hypot(u-a,v-b);a=u;b=v;}
+  /* ci sta andando addosso comunque: si apre */
+  var h=ai.heading||0,w=q?Math.cos(h):Math.sin(h);return ai.speed>0.35&&lat<largo&&off<1.0&&w*(c-z)>0&&Math.abs(w)>0.7;
 }
-function ownerCrossingEntrance(){
-  if(G.tutorial||Math.abs(owner.position.y)>=0.6)return false;
-  var dd=dist2d(owner.position.x,owner.position.z,-16.48,0);
-  if(dd>1.9)return false;
-  if(Math.abs(owner.position.x+16.48)<0.55&&Math.abs(owner.position.z)<0.9)return true;
-  var t=ownerTargetPoint();
-  if(!t)return false;
-  return (owner.position.x<-16.48)!==(t[0]<-16.48);
-}
+function ownerCrossingDoor(d){return ownerPassa("z",d.panelZ==null||Math.abs(d.panelZ)>3?d.z:d.panelZ,d.x,0.75);}
+function ownerCrossingEntrance(){return ownerPassa("x",-16.48,0,0.9);}
 function updateSlidingDoors(dt){
   slidingDoors.forEach(function(d){
     var catUsing=G.doorTransit&&G.doorTransit.door===d;
@@ -16733,6 +16713,7 @@ function updateOwnerEyes(dt,asleep){
   var k=asleep?0.07:ownerBlinkT<0.12?0.08:1;
   ownerParts.eyes.forEach(function(e){e.scale.y=lerp(e.scale.y,k,Math.min(1,dt*22));});eyeSync(ownerParts.eyes);
 }
+var SKB={bg:new THREE.Color(),sun:1,hemi:1,ok:false,g:0,s:0,c:new THREE.Color()};
 function updateSky(dt){
   skyTimer-=dt;if(skyTimer>0)return;skyTimer=2;
   if(G.intro)return;
@@ -16751,7 +16732,7 @@ function updateSky(dt){
   if(skyStars)skyStars.material.opacity=night*0.95;
   if(skyMoon){skyMoon.visible=night>0.25;
     skyMoon.position.set(-Math.cos(ang)*55,34+night*14,-70);}
-  renderer.toneMappingExposure=1.24-day*0.06;
+  renderer.toneMappingExposure=1.24-day*0.06;SKB.bg.copy(bg);SKB.sun=sun.intensity;SKB.hemi=hemiLight?hemiLight.intensity:0;SKB.ok=true;
   /* di giorno le lampade aiutano appena, di sera/notte danno loro
      la giusta luce calda alla casa, senza mai slavare */
   lampLights.forEach(function(p){
@@ -23227,7 +23208,7 @@ var EXP_LINES2={
 };
 var EXP_WEATHER_LINES={
   pioggia:"Con questa pioggia le mie zampe fanno splash: tu resta all'asciutto, amico mio!",
-  neve:"La neve è soffice come la mia cuccia… ma molto più fredda sulle zampe!",
+  neve:"I fiocchi mi fanno il solletico sul naso! Peccato che si sciolgano subito.",
   foglie:"Guarda le foglie che volano! Le inseguo tutte, ma loro vincono sempre.",
   petali:"I petali in aria profumano di primavera: starnutisco di felicità!",
   nuvoloso:"Cielo grigio oggi: perfetto per stare vicini e chiacchierare."
@@ -23628,7 +23609,7 @@ function expSetWeather(kind,announce){
   if(announce&&PX.wx>0&&G.started&&!G.intro&&catIsOutside()){
     var info=EXP_WEATHER_INFO[kind];
     var msg={pioggia:"🌧️ Ha iniziato a piovere: le piantine dell'orto ringraziano!",
-      neve:"❄️ Nevica! Il giardino e la fattoria si vestono di bianco",
+      neve:"❄️ Nevica! I fiocchi scendono piano sul giardino",
       foglie:"🍂 Le foglie d'autunno volano nel giardino",
       petali:"🌸 Petali di primavera nell'aria, che profumo!",
       nuvoloso:"☁️ Il cielo si è coperto di nuvole",
@@ -23749,7 +23730,7 @@ function expApplySeason(){
       MAT.leaf2.color.setHex(expLeafOrig.b);}
   }
   if(expSnowCover){
-    var snowy=s==="inverno"&&!(typeof PX!=="undefined"&&PX&&PX.wx===0);
+    var snowy=s==="inverno"&&false /* per ora la neve non si posa: il prato resta verde */;
     uSnow.value=snowy?1:0;
     expSnowCover.visible=snowy;
     expSnowCover.material.opacity=snowy?1:0;expSnowCover.material.transparent=!snowy;
@@ -23782,15 +23763,13 @@ var _expUpdateSky=updateSky;
 updateSky=function(dt){
   _expUpdateSky(dt);
   if(G.intro)return;
-  var k=expWeather.kind;
-  var grey=k==="pioggia"?0.55:k==="grandine"?0.5:k==="neve"?0.4:k==="nuvoloso"?0.38:k==="vento"?0.22:0;
-  if(grey>0){
-    var target=new THREE.Color(0x8fa3b5);
-    scene.background.lerp(target,Math.min(1,dt*1.6)*grey+grey*0.35);
-    scene.fog.color.copy(scene.background);
-    if(typeof sun!=="undefined"&&sun)
-      sun.intensity*=1-grey*0.55;
-  }
+  if(!SKB.ok||previewStaged)return;
+  var k=expWeather.kind,grey=k==="pioggia"?0.85:k==="grandine"?0.8:k==="neve"?0.74:k==="nuvoloso"?0.62:k==="vento"?0.28:0,w=Math.min(1,(dt||0.016)*0.7),day=skyDayFactor();
+  SKB.g+=(grey-SKB.g)*w;SKB.s+=((expWeather.storm&&k==="pioggia"?1:0)-SKB.s)*w;var g=SKB.g,st=SKB.s;
+  SKB.c.setHex(0x9aabbb).multiplyScalar(0.16+0.84*day);
+  scene.background.copy(SKB.bg).lerp(SKB.c,g).multiplyScalar(1-0.28*st);scene.fog.color.copy(scene.background);
+  if(typeof sun!=="undefined"&&sun)sun.intensity=SKB.sun*(1-g*0.72)*(1-0.3*st);
+  if(hemiLight)hemiLight.intensity=SKB.hemi*(1-g*0.16)*(1-0.16*st);
 };
 /* ---------- dialoghi con amicizia e meteo ---------- */
 var _expOpenAnimal=openAnimalDialogue;
@@ -24407,7 +24386,7 @@ var gardenLampGlassMat=std(0xfff2d8,0.4,0,{emissive:0xffb45e,
 function updateSkyExtras(dt){
   var day=skyDayFactor(),dark=skyDarkness();
   var k=typeof expWeather!=="undefined"?expWeather.kind:"sereno";
-  var grey=k==="pioggia"||k==="grandine"?0.75:k==="nuvoloso"||k==="neve"?0.5:
+  var grey=k==="pioggia"||k==="grandine"||k==="neve"?0.8:k==="nuvoloso"?0.72:
     k==="vento"?0.3:0;
   skyCloudMat.opacity=G.intro?0:clamp(0.35+day*0.65,0,1);skyCloudMat.emissiveIntensity=0.08+day*0.36;
   skyCloudMat.color.setHex(0xffffff).lerp(new THREE.Color(0x5a6a7d),
@@ -24567,8 +24546,8 @@ function catWeatherComment(){
     +"Meglio non bagnarsi troppo il mantello, eh?";
   if(k==="grandine")return "Miao?! Grandine! Chicchi di ghiaccio dal cielo: "
     +"restiamo sotto un riparo, che a "+name+" non piace farsi colpire!";
-  if(k==="neve")return "Miao, la neve! Tutto bianco e soffice… ma che freddo "
-    +"sotto le zampette. Però le impronte sono bellissime!";
+  if(k==="neve")return "Miao, nevica! I fiocchi si sciolgono appena toccano "
+    +"il prato: li prendo al volo col naso!";
   if(k==="vento")return "Miao, che vento! Mi scompiglia i baffi e fa volare "
     +"le foglie: perfetto per inseguirle un po'!";
   if(k==="nuvoloso")return day
@@ -26450,7 +26429,7 @@ var gfxRip=null,gfxSoft=null,gfxDust=null;
 var gfxO=new THREE.Object3D();
 function gfxTick(dt){
   var out=!G.intro&&!previewStaged&&catIsOutside(),k=expWeather.kind,cx=camera.position.x,cz=camera.position.z,i;
-  gfxRip.visible=!G.intro&&!previewStaged&&PX.wx>0&&(k==="pioggia");gfxSoft.visible=!G.intro&&!previewStaged&&PX.wx>0&&k==="neve"&&(out||true);
+  gfxRip.visible=false;gfxSoft.visible=!G.intro&&!previewStaged&&PX.wx>0&&k==="neve"&&(out||true);
   if(gfxRip.visible){gfxRip.userData.d.forEach(function(d,i){d[2]+=dt*1.7*d[3];
       if(d[2]>1){d[2]=0;for(var t=0;t<4;t++){d[0]=cx+rand(-9,9);d[1]=cz+rand(-9,9);if(!(Math.abs(d[0])<17.2&&d[1]>-14.8&&d[1]<12.8))break;d[1]=-99;}}
       var s=0.05+d[2]*0.3*d[3];gfxO.position.set(d[0],d[1]<-90?-9:0.072,d[1]);gfxO.scale.set(s,1,s);gfxO.updateMatrix();gfxRip.setMatrixAt(i,gfxO.matrix);});
@@ -26467,7 +26446,7 @@ function gfxTick(dt){
 function syncHouseRoof(){
   if(!houseRoof)return;
   houseRoof.visible=!G.intro&&!VP.upper.built&&!previewStaged&&G.introWait!==true;
-  var out=!previewStaged&&!G.intro,w=expSeason().id==="inverno"&&PX.wx!==0;
+  var out=!previewStaged&&!G.intro,w=false;
   if(summerLife[0])summerLife[0].visible=out&&!w;if(summerLife.snow)summerLife.snow.visible=out&&w;window.__vpSnowOn=out&&w;
 }
 /* ================= luce avanzata =================
@@ -26519,7 +26498,7 @@ var wx={};
     c.fillStyle=a;c.beginPath();c.moveTo(8,0);c.quadraticCurveTo(12,h*0.7,13,h-7);c.arc(8,h-7,5,0,Math.PI);c.quadraticCurveTo(4,h*0.7,8,0);c.fill();});
   var pg=new THREE.PlaneGeometry(0.03,0.62);
   wx.rain=new THREE.InstancedMesh(pg,new THREE.MeshBasicMaterial({map:dt,transparent:true,opacity:0.8,depthWrite:false,side:THREE.DoubleSide,fog:true}),900);
-  wx.rd=[];for(var i=0;i<900;i++)wx.rd.push([rand(-15,15),rand(0,11),rand(-15,15),rand(0.85,1.3),rand(0.8,1.5)]);
+  wx.rd=[];for(var i=0;i<900;i++)wx.rd.push([rand(-8,8),rand(0,9),rand(-8,8),rand(0.85,1.3),rand(0.8,1.5)]);
   /* corone d'acqua dove cadono */
   wx.crown=new THREE.InstancedMesh(new THREE.SphereGeometry(0.018,8,6),new THREE.MeshStandardMaterial({color:0xe6f6ff,roughness:0.1,transparent:true,opacity:0.85,envMapIntensity:1.5}),150);
   wx.cd=[];for(i=0;i<30;i++)wx.cd.push({t:rand(0,0.5),x:0,z:0});
@@ -26550,17 +26529,17 @@ var wxO=new THREE.Object3D(),wxKind="";
 function updateWeatherFx(dt){
   var k=expWeather.kind,on=catIsOutside()&&!catOnBalcony()&&!G.intro&&!previewStaged&&G.started&&PX.wx>0,t=G.time,cx=cat.position.x,cz=cat.position.z,i,d,o=wxO;
   if(expParticles)expParticles.visible=false;if(rainStreaks)rainStreaks.visible=false;
-  wx.rain.visible=wx.crown.visible=on&&k==="pioggia";wx.snow.visible=on&&k==="neve";wx.hail.visible=on&&k==="grandine";
+  wx.crown.visible=false;wx.rain.visible=on&&k==="pioggia";wx.snow.visible=on&&k==="neve";wx.hail.visible=on&&k==="grandine";
   wx.leaf.visible=on&&(k==="foglie"||k==="petali"||k==="vento");
-  wx.wet=k==="pioggia"?lerp(wx.wet,1,Math.min(1,dt*0.35)):Math.max(0,wx.wet-dt/110);wx.pudM.opacity=wx.wet*0.82;wx.pud.visible=!G.intro&&!previewStaged&&wx.wet>0.02&&PX.wx>0;
+  wx.wet=k==="pioggia"?lerp(wx.wet,1,Math.min(1,dt*0.35)):Math.max(0,wx.wet-dt/110);wx.pudM.opacity=wx.wet*0.82;wx.pud.visible=false;
   if(wxKind!==k){wxKind=k;if(wx.leaf){var pal=k==="petali"?[0xffb3cc,0xffd3e2,0xff94b8,0xffffff]:k==="foglie"?[0xf08a3c,0xe0552f,0xf5c04a,0xc9702f]:[0x8fd45a,0x6dbb4b,0xf0d060,0xb5e07a],c=new THREE.Color();
     for(i=0;i<220;i++)wx.leaf.setColorAt(i,c.setHex(pal[i%4]));wx.leaf.instanceColor.needsUpdate=true;}}
   if(!on)return;
   o.scale.set(1,1,1);
   if(k==="pioggia"){
     var yaw=Math.atan2(camera.position.x-cx,camera.position.z-cz);
-    for(i=0;i<wx.rain.count;i++){d=wx.rd[i];d[1]-=12.5*d[3]*dt;if(d[1]<0){d[1]=rand(9,11);d[0]=rand(-15,15);d[2]=rand(-15,15);}
-      o.position.set(cx+d[0]+d[1]*0.09,d[1]+0.3,cz+d[2]);o.rotation.set(0,yaw,-0.09);o.scale.set(d[4],d[4],1);o.updateMatrix();wx.rain.setMatrixAt(i,o.matrix);}
+    for(i=0;i<wx.rain.count;i++){d=wx.rd[i];d[1]-=12.5*d[3]*dt;if(d[1]<0){d[1]=rand(7,9);d[0]=rand(-8,8);d[2]=rand(-8,8);}
+      o.position.set(cx+d[0]+d[1]*0.09,d[1]+0.3,cz+d[2]);o.rotation.set(0,yaw,-0.09);o.scale.set(d[4]*1.25,d[4]*0.8,1);o.updateMatrix();wx.rain.setMatrixAt(i,o.matrix);}
     wx.rain.instanceMatrix.needsUpdate=true;
     for(i=0;i<30*PX.wx;i++){d=wx.cd[i];d.t+=dt;if(d.t>0.42){d.t=rand(-0.2,0);d.x=cx+rand(-5,5);d.z=cz+rand(-5,5);}
       for(var j=0;j<5;j++){var q=Math.max(0,d.t)/0.42,a=j/5*6.283+i;o.position.set(d.x+Math.cos(a)*q*0.13,0.06+Math.sin(q*Math.PI)*0.13,d.z+Math.sin(a)*q*0.13);o.rotation.set(0,0,0);o.scale.setScalar(d.t<0?0.0001:1-q*0.7);o.updateMatrix();wx.crown.setMatrixAt(i*5+j,o.matrix);}}
@@ -26595,7 +26574,7 @@ function updateSceneryFx(dt){
 function syncSkyDome(){ /* segue il colore del cielo deciso dal gioco: ora, stagione, meteo */
   var b=scene.background,hsl={};b.getHSL(hsl);
   var day=clamp((hsl.l-0.16)/0.45,0,1),k=typeof expWeather!=="undefined"&&!G.intro&&!previewStaged?expWeather.kind:"sereno";
-  var g=k==="pioggia"||k==="grandine"?1:k==="nuvoloso"||k==="neve"?0.65:k==="vento"?0.35:0;
+  var g=k==="pioggia"||k==="grandine"||k==="neve"?1:k==="nuvoloso"?0.85:k==="vento"?0.35:0;
   skyU.top.value.copy(b).offsetHSL(0.012,0.16*(1-g),-0.12*day);
   skyU.hor.value.copy(b).lerp(new THREE.Color(0xffffff),0.30+0.34*day*(1-g*0.5));
   skyU.cloud.value.setHex(0xffffff).lerp(new THREE.Color(0x3a4a70),(1-day)*0.86).lerp(new THREE.Color(0x8d9bab),g*0.62);
@@ -27574,7 +27553,7 @@ function startVetShow(){
   try{cleanupOwnerScene();}catch(e){}ownerAI.activity=null;ownerAI.state="idle";ownerAI.queue=[];ownerAI.idleT=9;
   var h=G.heading,A,B,stars=[];gateSetup();
   startShow("veterinario",[
-   {dur:2.5,start:function(S){S.O.g.visible=false;A=openAngle(c0.x,0.3,c0.z,2.3,h+0.5);B=openAngle(c0.x,0.4,c0.z,1.3,A.a+1.5,[0,3.1,0.6,-0.6,1.2]);S.say("Oh no, "+catDisplayName()+" si sente male…");
+   {dur:2.5,start:function(S){S.O.g.visible=false;A=openAngle(c0.x,0.3,c0.z,2.3,h+0.5);B=openAngle(c0.x,0.4,c0.z,1.3,A.a+1.5,[0,3.1,0.6,-0.6,1.2]);S.say("Oh no, "+catDisplayName()+" "+PX.vetFrase());
       for(var i=0;i<4;i++){var s=mk(scene,cachedGeo("stellina",function(){return new THREE.ExtrudeGeometry(starShape(0.045,0.5),{depth:0.012,bevelEnabled:true,bevelSize:0.008,bevelThickness:0.008,bevelSegments:2});}),glow(0xffd23a,0.6),0,-5,0,false);stars.push(s);S.obj.push(s);}},
     go:function(S,t,k){var w=1-ease(clamp((t-1.15)/0.35,0,1)),f=ease(clamp((t-1.15)/0.45,0,1)),C=S.C;C.g.position.set(c0.x,c0.y,c0.z);C.g.rotation.y=h;
       catPose(C,t,{walk:0,wag:0.15,head:{x:0.28,z:Math.sin(t*4.2)*0.22*w},shut:t<1?0.45+0.3*Math.sin(t*5):1,roll:Math.sin(t*4.2)*0.13*w});faintPose(C,f);
@@ -27615,10 +27594,9 @@ function startVetShow(){
       if(t>0.9)S.once("h",function(){spawnHearts(C.g.position.clone().add(new V3(0,0.6,0)),6);});
       S.cam([-16.1,1.35,-0.35],[-12.8,0.60,0.08],46);}}
   ],function(S){
-    G.needs={food:100,water:100,energy:100,fun:100,clean:100};G.life=100;G.lifeMax=100;G.stress=0;G.happiness=Math.max(G.happiness,60);
-    G.foodPortions=5;G.waterPortions=5;syncBowlAmounts();G.hungerRef=100;G.thirstRef=100;G.hungryAlert=false;G.thirstyAlert=false;G.sinceEat=0;G.sinceDrink=0;G.healthDrainWarned=false;G.litterNeed=null;G.vetT=0;
+    var esito=PX.vetHeal();
     cat.position.set(-13.3,0.025,0.1);G.heading=Math.PI/2;cat.rotation.set(0,G.heading,0);owner.position.set(-14.1,0,0.98);owner.rotation.set(0,Math.PI/2+0.75,0);stopOwnerInPlace(5);
-    if(PX.ownerFriend)PX.ownerFriend(1);toast(catDisplayName()+" è tornato a casa, come nuovo! ♥",3200);
+    if(PX.ownerFriend)PX.ownerFriend(1);toast(catDisplayName()+esito,3200);
   });
 }
 function faintPose(C,f){ /* si accascia su un fianco, zampe morbide */
@@ -28020,7 +27998,7 @@ function eatShot(S,t,kind,bx,bz){
   if(!S.X.bc)S.X.bc=bowlCam(bx,bz);var c=S.X.bc,z=lerp(1.06,0.94,ease(clamp(t/4.5,0,1))),L=[bx+0.17,0.235,bz];
   S.cam([L[0]+(c[0]-L[0])*z,c[1],L[2]+(c[2]-L[2])*z],L,38);
 }
-function crumb(x,y,z){for(var i=0;i<3;i++){var m=mk(scene,cachedGeo("crumb",function(){return new THREE.SphereGeometry(0.012,8,6);}),MAT.crumb||(MAT.crumb=std(0xb9763c,0.8)),x+rand(-0.05,0.05),y,z+rand(-0.05,0.05),false);particles.push({m:{position:m.position,scale:m.scale,quaternion:m.quaternion,rotateY:function(){},rotateZ:function(){},rotation:m.rotation,material:null,_o:m},life:0,max:0.45,vx:rand(-0.25,0.25),vy:rand(0.25,0.5),vz:rand(-0.25,0.25)});(function(q){setTimeout(function(){scene.remove(q);},460);})(m);}}
+function crumb(x,y,z){for(var i=0;i<3;i++){var m=mk(scene,cachedGeo("crumb",function(){return new THREE.SphereGeometry(0.012,8,6);}),MAT.crumb||(MAT.crumb=std(0xb9763c,0.8)),x+rand(-0.05,0.05),y,z+rand(-0.05,0.05),false);particles.push({m:{position:m.position,scale:m.scale,quaternion:m.quaternion,rotateY:function(){},rotateZ:function(){},rotation:m.rotation,userData:{},material:null,_o:m},life:0,max:0.45,vx:rand(-0.25,0.25),vy:rand(0.25,0.5),vz:rand(-0.25,0.25)});(function(q){setTimeout(function(){scene.remove(q);},460);})(m);}}
 /* ciotole: stessa cura anche quando ci va da solo */
 startBowlCine=function(kind){
   if(G.show||G.action)return;var b=kind==="eat"?foodBowlPos:waterBowlPos;
@@ -29156,9 +29134,9 @@ function mouseFree(t,x,z){
 function mouseClear(t,h,L){var p=t.mesh.position,d=0.12;for(;d<L;d+=0.12)if(!mouseFree(t,p.x+Math.sin(h)*d,p.z+Math.cos(h)*d))break;return d-0.12;}
 function mousePick(t,pref,L,spread){var b=pref,s=-9;for(var i=0;i<20;i++){var o=(i%2?1:-1)*Math.ceil(i/2)*0.314,c=mouseClear(t,pref+o,L),v=c/L-Math.abs(o)*spread;if(v>s){s=v;b=pref+o;}}return b;}
 PX.mouse=function(t,dt){
-  var p=t.mesh.position,c=cat.position,d=dist2d(p.x,p.z,c.x,c.z),awake=c.y<0.5&&!G.resting&&G.pose!=="sleep"&&!G.tutorial&&!G.hidden&&!G.inTunnel,flee=d<1.7&&awake;
+  var p=t.mesh.position,c=cat.position,d=dist2d(p.x,p.z,c.x,c.z),awake=c.y<0.5&&!G.resting&&G.pose!=="sleep"&&!G.tutorial&&!G.hidden&&!G.inTunnel,flee=false;
   t.caught=Math.max(0,t.caught-dt);t.boostT=Math.max(0,(t.boostT||0)-dt);t.want=t.want==null?t.heading:t.want;t.thk=(t.thk||0)-dt;
-  var sp=t.boostT>0?1.9:flee?0.82:0.58;
+  var sp=t.boostT>0?1.9:awake&&d<0.75?0:0.58; /* vicino a Punchi si ferma: si muove solo con Cerchio */
   if(!mouseFree(t,p.x,p.z)){ /* finito in un angolo: esce da solo verso lo spazio libero piu vicino */
     if(!t.out||t.outT<=0){t.out=null;t.outT=3;for(var r=0.12;r<4&&!t.out;r+=0.12)for(var a=0;a<20;a++){var x=p.x+Math.sin(a*0.314)*r,z=p.z+Math.cos(a*0.314)*r;if(mouseFree(t,x,z)){t.out=[x,z];break;}}}
     t.outT-=dt;if(t.out){t.want=Math.atan2(t.out[0]-p.x,t.out[1]-p.z);t.heading+=angTo(t.heading,t.want)*Math.min(1,dt*12);var s=Math.min(1.3*dt,dist2d(p.x,p.z,t.out[0],t.out[1]));p.x+=Math.sin(t.want)*s;p.z+=Math.cos(t.want)*s;if(s<0.002)t.out=null;}
@@ -29215,9 +29193,9 @@ await window.__vpYield();
 /* ==== 16b_grafica.js ==== */
 /* ================= qualita grafica: Basso, Medio, Alto, Massimo ================= */
 var GFX={
-  basso:{n:"Basso",s:"Consigliato",d:"La scelta consigliata, la più scorrevole: niente ombre, pioggia, neve e impronte, meno erba e immagine un po' più morbida.",r:[1.5,1],wx:0,ao:0,bloom:0,grade:1,sg:0,sh:1024,shT:2,det:0.008,lod:6.5,grass:0.4,dg:0.6,life:[3,3,2],aa:0},
-  medio:{n:"Medio",s:"Più nitido",d:"Immagine più nitida e più erba, ma chiede di più al dispositivo. Niente ombre, pioggia, neve e impronte.",r:[2,1.35],wx:0,ao:0,bloom:0,grade:1,sg:0,sh:1024,shT:2,det:0.005,lod:9.5,grass:0.75,dg:0.8,life:[5,6,4],aa:4},
-  alto:{n:"Alto",s:"Più dettagli",d:"Più nitido, con pioggia, neve, impronte e pozzanghere leggere. Senza ombre e senza bagliori di luce. È il livello più alto sul web.",r:[2.4,1.7],wx:0.45,ao:0,bloom:0,grade:1,sg:0,sh:2048,shT:2,det:0.004,lod:11,grass:0.9,dg:1,life:[8,8,5],aa:4},
+  basso:{n:"Basso",s:"Consigliato",d:"La scelta consigliata, la più scorrevole: niente ombre, pioggia e neve leggere, meno erba e immagine un po' più morbida.",r:[1.5,1],wx:0.7,ao:0,bloom:0,grade:1,sg:0,sh:1024,shT:2,det:0.008,lod:6.5,grass:0.4,dg:0.6,life:[3,3,2],aa:0},
+  medio:{n:"Medio",s:"Più nitido",d:"Immagine più nitida e più erba, ma chiede di più al dispositivo. Senza ombre, con pioggia e neve leggere.",r:[2,1.35],wx:0.8,ao:0,bloom:0,grade:1,sg:0,sh:1024,shT:2,det:0.005,lod:9.5,grass:0.75,dg:0.8,life:[5,6,4],aa:4},
+  alto:{n:"Alto",s:"Più dettagli",d:"Più nitido, con pioggia e neve più fitte. Senza ombre e senza bagliori di luce. È il livello più alto sul web.",r:[2.4,1.7],wx:0.9,ao:0,bloom:0,grade:1,sg:0,sh:2048,shT:2,det:0.004,lod:11,grass:0.9,dg:1,life:[8,8,5],aa:4},
   massimo:{n:"Massimo",s:"Solo nell'app",d:"Il livello più alto: definizione piena, ombre grandi e morbide, tessuti, legni e pelo più ricchi, luce rimbalzata, bagliori, pioggia e neve fitte.",r:[3,2.5],wx:1,ao:1,bloom:1,grade:1,sg:1,sh:4096,shT:1,det:0.0012,lod:60,grass:1,dg:1,ul:2.1,life:[12,14,8],aa:8}
 };
 /* Massimo gira solo dentro l'app installata: sul web il livello piu alto e Alto */
@@ -31143,7 +31121,6 @@ function stormTick(dt){
   if(MT.flash>0){MT.flash=Math.max(0,MT.flash-dt*2.6);var f=MT.flash;MT.bm.opacity=out?Math.min(1,f*1.5):0;if(MT.f0==null)MT.f0=1;MT.b.forEach(function(b,i){b.visible=out&&i===MT.i&&f>0;});}else if(MT.b[MT.i||0].visible)MT.b.forEach(function(b){b.visible=false;});
   if(!on)return;if((MT.next-=dt)<0){MT.next=rand(9,20);MT.flash=1;MT.i=Math.floor(Math.random()*3);var a=camera.rotation?Math.atan2(cat.position.x-camera.position.x,cat.position.z-camera.position.z)+rand(-0.6,0.6):0;MT.b[MT.i].position.set(cat.position.x+Math.sin(a)*62,-1,cat.position.z+Math.cos(a)*62);MT.b[MT.i].rotation.y=a;MT.thr=rand(0.7,1.8);PX.count("lampi",1);}
 }
-var _us40=updateSky;updateSky=function(dt){_us40(dt);if(expWeather.storm&&expWeather.kind==="pioggia"&&!G.intro){scene.background.multiplyScalar(0.72);scene.fog.color.copy(scene.background);if(sun)sun.intensity*=0.72;}};
 function rainbowTick(dt){
   if(MT.rb>0)MT.rb-=dt;var on=MT.rb>0&&skyIsDay()&&!G.intro&&G.started&&!previewStaged&&catIsOutside(),k=on?Math.min(1,(100-MT.rb)/6,MT.rb/10):0;MT.r.visible=k>0.01;if(!MT.r.visible)return;
   MT.rbM.opacity=0.50*k;var s=skySunDisc?Math.atan2(-skySunDisc.position.x,-skySunDisc.position.z):0;MT.r.position.set(cat.position.x+Math.sin(s)*92,-4,cat.position.z+Math.cos(s)*92);MT.r.rotation.y=s+Math.PI;
@@ -31286,14 +31263,21 @@ function strCollect(){
     if((o.isMesh||o.isLine)&&!o.isSkinnedMesh&&o.geometry&&o.geometry.attributes.position){var e=old.get(o)||{m:o,near:true,c:new V3(),r:0,x:0,ok:false,u:0};e.z=z||"";STR.L.push(e);}
     o.children.forEach(function(c){go(c,z);});})(scene,"");
 }
+/* ci si sta andando incontro? (chi si allontana da una porta non ha bisogno della stanza dietro) */
+function strVerso(x,z){var p=cat.position,dx=x-p.x,dz=z-p.z,l=Math.hypot(dx,dz)||1;return l<0.7||(Math.sin(G.heading)*dx+Math.cos(G.heading)*dz)/l>0.35;}
+/* durante il caricamento tra una stanza e l'altra: resta in memoria solo la stanza nuova */
+function strVuota(){
+  slidingDoors.forEach(function(d){if(!ownerCrossingDoor(d)&&!(G.doorTransit&&G.doorTransit.door===d&&G.doorTransit.points.length>1)){d.target=0;d.timer=0;d.open=0;}});
+  STR.solo=true;var f0=STR.freed;strBegin();SW.hard=true;while(strStep(1e9));STR.solo=false;STR.sv=STR.freed-f0;STR.t=1.2;return STR.sv;
+}
 /* stanze che servono adesso: quella dove sei e quelle oltre le porte a cui ti avvicini */
 function strRooms(){
   var p=cat.position,Z={},cur=cutZone(p)||followZone,k=[];Z[cur]=1;if(followZone)Z[followZone]=1;
-  slidingDoors.forEach(function(d){var r=RC_ROOM[d.room]||d.room,n=Math.hypot(d.x-p.x,d.z-p.z)<4.6||d.open>0.004||d.target>0;if(n&&(Z.hall||Z[r])){k.push(r,"hall");}});
+  slidingDoors.forEach(function(d){var r=RC_ROOM[d.room]||d.room,n=G.doorTransit&&G.doorTransit.door===d&&G.doorTransit.points.length>1||!STR.solo&&(ownerCrossingDoor(d)||Math.hypot(d.x-p.x,d.z-p.z)<3.2&&strVerso(d.x,d.z));if(n&&(Z.hall||Z[r])){k.push(r,"hall");}});
   k.forEach(function(r){Z[r]=1;});if(Z.hall)Z.porte=1;
   /* porta d'ingresso e porte-finestre del balcone */
-  if(cur==="hall"&&p.x<-12.2||(cur==="kitchen"||cur==="salon")&&p.z<-6.6||G.doorTransit)Z.fuori=1;
-  if(cur==="fuori"){if(p.x>-21.5&&p.x<-16&&Math.abs(p.z)<3)Z.hall=1;if(p.z<-9.5&&p.z>-15.5){if(p.x<-6)Z.kitchen=1;else if(p.x<6)Z.salon=1;}}
+  if(!STR.solo&&cur==="hall"&&p.x<-12.2&&strVerso(-16.5,0)||(cur==="kitchen"||cur==="salon")&&p.z<-6.6||G.doorTransit)Z.fuori=1;
+  if(cur==="fuori"){if(!STR.solo&&p.x>-21.5&&p.x<-16&&Math.abs(p.z)<3&&strVerso(-16.5,0))Z.hall=1;if(p.z<-9.5&&p.z>-15.5){if(p.x<-6)Z.kitchen=1;else if(p.x<6)Z.salon=1;}}
   return Z;
 }
 function strBall(e){
@@ -31625,6 +31609,8 @@ function lawnClear(){
   if(dhAt&&!dhPlace&&d&&d.mesh.visible){C.push([dhAt.x,dhAt.z,0.62]);collectFarmVisRefs().dogBowls.forEach(function(m){C.push([m.position.x+(m.parent===scene?0:0),m.position.z,0.34]);});}
   (VP.placed||[]).forEach(function(p){if((p.y||0)<0.3&&zoneOf(p.x,p.z)==="garden")C.push([p.x,p.z,Math.hypot(p.w||0.5,p.d||0.5)/2+0.1,(p.w||0.5)/2+0.06,(p.d||0.5)/2+0.06,p.rot||0]);});
   C=C.concat(PX.penGrass||[]);
+  /* gradini d'ingresso e pietre del vialetto */
+  C.push([-17.85,0,1.7,0.78,1.42,0]);for(var pv=0;pv<16;pv++)C.push([-17.95-pv*0.96,0,0.52]);
   var s=C.map(function(c){return c.map(function(v){return v.toFixed(1);}).join();}).join(";");if(s===LW.sig)return;LW.sig=s;
   if(!LW.g){LW.g=[];var g=scene.getObjectByName("Garden_Lawn_Life");if(!g)return;g.updateMatrixWorld(true);g.traverse(function(o){if(o.isInstancedMesh)LW.g.push({o:o,m:o.instanceMatrix.array.slice()});});}
   LW.g.forEach(function(q){var A=q.o.instanceMatrix.array,M=q.m,e=q.o.matrixWorld.elements;A.set(M);for(var i=0;i<A.length;i+=16){var x=M[i+12]+e[12],z=M[i+14]+e[14];for(var k=0;k<C.length;k++){var dx=x-C[k][0],dz=z-C[k][1];if(dx*dx+dz*dz<C[k][2]*C[k][2]&&(C[k][3]==null||Math.abs(dx*Math.cos(C[k][5])-dz*Math.sin(C[k][5]))<C[k][3]&&Math.abs(dx*Math.sin(C[k][5])+dz*Math.cos(C[k][5]))<C[k][4])){for(var j=0;j<12;j++)A[i+j]=0;break;}}}q.o.instanceMatrix.needsUpdate=true;});
@@ -31652,6 +31638,8 @@ setInterval(function(){if(DH2&&!document.hidden&&performance.now()-DH2.w>5000){f
 function curtainTick(dt){
   var H=DH2;if(!H)return;H.t=Math.max(H.t+dt,Math.min((performance.now()-H.w)/1000,H.t+0.25)); /* tempo vero, non quello del gioco */
   if(H.s?(H.t<1.2||(STR.q.length||SW)&&H.t<1.75):followHold>0&&H.t<2.6){ /* resta chiuso poco piu di un secondo; se serve arriva a due, poi si apre con la stanza gia pronta */
+    /* schermo coperto: prima si libera la memoria della stanza lasciata, poi si prepara la nuova. La durata non cambia */
+    if(!H.sv&&H.t>0.22&&!strBusy()){H.sv=1;strVuota();}
     var busy=STR.q.length>0||!!SW;if(!H.s)followHold=H.t<1.2||busy&&H.t<1.75?0.35:0.0005;
     for(var i=0;i<4&&SW;i++)strStep(900);if(H.t>0.17)strLoad(34);return;}
   if(++H.n<4)return;curtainOpen();
@@ -32380,7 +32368,7 @@ var TK={
   pecore:["Per addormentarmi conto i gatti. Uno. Sei soltanto tu, quindi crollo subito.","{g}, ho perso un ricciolo di lana e un uccellino ci ha fatto il cuscino. Mi ha ringraziato cantando.","Le nuvole sono pecore che hanno saltato troppo in alto. Me lo raccontava mia madre.","{a} dice che seguo sempre gli altri. Non è vero, me l'ha detto una mia amica.","Dopo la tosatura sento il vento dappertutto. È come mettersi un vestito nuovo fatto d'aria.","Ho provato a ruminare a tempo con il mulino. Lui è più lento, ma non si distrae mai.","Se appoggi la testa sulla mia lana senti il mare. No, aspetta: era la mia pancia.","{p} con la mia lana ha fatto un gomitolo. Io ero di là e lui era di qua: praticamente ero in due posti insieme.","Mi piace la mattina presto, quando l'erba ha le gocce. È come bere e mangiare nello stesso boccone.","Ho visto una coccinella salire su tutta la mia schiena. Ci ha messo mezz'ora, poi ha chiesto indicazioni."],
   mucca:["Ho masticato lo stesso ciuffo d'erba per un'ora. Sapeva di trifoglio, poi di pomeriggio.","{g}, le mie macchie oggi sembrano un'isola con due barche. Ieri erano un coniglio, dipende da come respiro.","Una farfalla si è seduta sul mio naso. Non ho starnutito per rispetto, ma è stata dura.","{p} mi ha cantato una canzone. Era stonata, ma le ho dato volentieri il mio miglior muu.","Ho quattro stomaci: uno per l'erba, uno per il fieno, uno per i pensieri e uno di riserva.","{a} ha cercato di guardarmi negli occhi senza ridere. Ha resistito fino a tre.","Di notte il recinto profuma di fieno e di stelle. Le stelle sanno un po' di freddo.","Il mio campanaccio suona solo quando ho ragione. Lo avrai notato: suona spesso.","Vado piano perché il prato è bello. Chi corre se lo mangia tutto con gli occhi e non assaggia niente.","Ho insegnato a un grillo ad aspettare il suo turno. Adesso parla solo quando io respiro."]
  },
- tempo:{pioggia:["Senti le gocce sulla tettoia? Io ci sento dentro una canzone.","Con questa pioggia la terra profuma di biscotto."],neve:["Ho mangiato un fiocco di neve. Sapeva di niente, ma un niente freddissimo.","Con la neve si vedono le impronte di tutti. Le tue sono le più ordinate."],grandine:["La grandine fa toc toc sulla tettoia, ma quando rispondo non entra nessuno."],temporale:["Quando tuona faccio finta che sia un tamburo. Funziona quasi sempre."],vento:["Il vento oggi mi ha portato via un pensiero a metà. Se lo trovi è il mio."],foglie:["Una foglia mi è rimasta in testa tutta la mattina. Nessuno me l'ha detto."],petali:["I petali nell'aria mi fanno il solletico al naso. Ho starnutito e se n'è alzata un'altra nuvola."],nuvoloso:["Il cielo grigio riposa gli occhi. E a me piacciono le giornate che parlano a bassa voce."]},
+ tempo:{pioggia:["Senti le gocce sulla tettoia? Io ci sento dentro una canzone.","Con questa pioggia la terra profuma di biscotto."],neve:["Ho mangiato un fiocco di neve. Sapeva di niente, ma un niente freddissimo.","I fiocchi si sciolgono appena toccano il prato. Provo a prenderli prima io, col naso."],grandine:["La grandine fa toc toc sulla tettoia, ma quando rispondo non entra nessuno."],temporale:["Quando tuona faccio finta che sia un tamburo. Funziona quasi sempre."],vento:["Il vento oggi mi ha portato via un pensiero a metà. Se lo trovi è il mio."],foglie:["Una foglia mi è rimasta in testa tutta la mattina. Nessuno me l'ha detto."],petali:["I petali nell'aria mi fanno il solletico al naso. Ho starnutito e se n'è alzata un'altra nuvola."],nuvoloso:["Il cielo grigio riposa gli occhi. E a me piacciono le giornate che parlano a bassa voce."]},
  stag:{P:["In primavera l'erba cambia sapore ogni mattina: bisogna controllarla di continuo, è un lavoro."],E:["D'estate cerco l'ombra della tettoia e poi mi sposto insieme a lei. Alle sei siamo dall'altra parte."],A:["In autunno tutto scricchiola. Anche quando non vuoi farti sentire."],I:["D'inverno il fiato fa le nuvolette. Io ne ho fatta una a forma di ciambella."]},
  gioco:{cane:["Sì sì sì! La pallina è già pronta. Chi arriva ultimo riporta il bastone!","Aspettavo solo che me lo chiedessi, {g}! Pronti, partenza…"],galline:["Una corsetta? Va bene, ma niente voli: poi mi vanto troppo."],gallo:["Accetto la sfida. Al mio chicchirichì si parte!"],anatra:["Corro storto ma arrivo lo stesso, {g}. Andiamo!"],capre:["Correre? E magari anche saltare! Prova a starmi dietro."],maiali:["Ho le zampe corte ma il motore è potente. Via!"],pecore:["Ti seguo! Seguire è la mia specialità."],mucca:["Una corsa anch'io? Piano piano, ma ci sto."]},
  fame_gioco:["Volentieri, {g}, ma ho la pancia vuota. Prima un boccone, poi corro quanto vuoi.","A stomaco vuoto le zampe non partono. Mi porti qualcosa da mangiare?"]
@@ -33072,6 +33060,211 @@ var _qfn57=updateFx;updateFx=function(dt){
   if(Math.abs(w-NTE.k)<0.002&&w===0&&NTE.k===0)return;NTE.k+=(w-NTE.k)*Math.min(1,dt*2.5);if(w===0&&NTE.k<0.004)NTE.k=0;var k=NTE.k;
   renderer.toneMappingExposure=(1.24-day*0.06)*(1-0.38*k);hemiLight.intensity=(0.62+day*0.24)*(1-0.18*k);hemiLight.color.copy(NTE.c[0]).lerp(NTE.c[1],0.75*k);if(k>0.3)sun.color.copy(NTE.c[2]);
 };
+
+await window.__vpYield();
+
+/* ==== 58_regole.js ==== */
+/* ================= clima leggero: piove e nevica, ma a terra non resta niente ================= */
+(function(){
+  function via(o){if(!o)return;if(o.parent)o.parent.remove(o);o.traverse(function(m){if(m.geometry)m.geometry.dispose();(m.material?[].concat(m.material):[]).forEach(function(q){if(q.map)q.map.dispose();q.dispose();});});}
+  via(expSnowCover);via(expBalconySnow);via(wx.pud);via(wx.crown);via(gfxRip);
+  expSnowCover=null;expBalconySnow=null;wx.pud.children.length=0;window.__vpSnowOn=false;
+  snowmanTick=function(){smPlace(false);};
+  MX.snow.max=function(){return 0;};
+  SECR=SECR.filter(function(q){return q.k!=="bagnato";});
+})();
+/* uscendo di casa nessun commento e nessuna scenetta: solo se si guarda il cielo apposta */
+var _ocw58=openCatWeatherDialogue;openCatWeatherDialogue=function(apposta){if(apposta)_ocw58(true);};
+
+/* ================= si cammina sopra gradini, pietre e tappeti: mai dentro ================= */
+var PIANI={L:null,t:0};
+function pianiRaccogli(){
+  PIANI.L=[];var B=new THREE.Box3();
+  function add(o,top,tondo){PIANI.L.push({o:o,r:!!tondo,top:top,x1:0,x2:0,z1:0,z2:0});}
+  scene.traverse(function(o){if(!o.isMesh||o.isInstancedMesh)return;var n=o.name||"",p=o.parent,pn=p&&p.name||"",g=o.geometry,q=g&&g.parameters||{};
+    if(/^(Rug_|BathroomRug_|Runner_Corridoio|Fireplace_HearthRug$)/.test(n))add(o,0,g.type==="CylinderGeometry");
+    else if(pn==="Exterior_Garden"){B.setFromObject(o);var t=B.max.y,w=B.max.x-B.min.x,d=B.max.z-B.min.z;if(t>0.03&&t<0.2&&w>0.5&&d>0.5&&w*d<12)add(o,0,g.type==="CylinderGeometry");}
+    else if((/^EntranceDoor_WithCatFlap/.test(pn)||/^BalconyFrenchDoor_/.test(pn))){B.setFromObject(o);if(B.max.y>0.03&&B.max.y<0.09&&(B.max.x-B.min.x)*(B.max.z-B.min.z)>0.8)add(o,0);}
+  });
+  pianiMisura();
+}
+function pianiMisura(){var B=new THREE.Box3();PIANI.L.forEach(function(e){if(e.o.name==="Runner_Corridoio"||!e.fatto||/^Rug_|^Bathroom/.test(e.o.name)){B.setFromObject(e.o);e.x1=B.min.x;e.x2=B.max.x;e.z1=B.min.z;e.z2=B.max.z;e.top=B.max.y;e.fatto=true;}
+  /* conta solo se e stato riposto: il giardino nascosto mentre si e in casa resta calpestabile */
+  e.v=e.o.visible&&(!/^Rug_|^Bathroom/.test(e.o.name)||!e.o.parent||e.o.parent.visible);});}
+var _gha58=groundHeightAt;
+groundHeightAt=function(x,z,feetY){
+  var h=_gha58(x,z,feetY);if(h>0.15||feetY>0.6||!PIANI.L)return h;
+  for(var L=PIANI.L,i=0;i<L.length;i++){var e=L[i];if(!e.v||e.top<=h||x<e.x1||x>e.x2||z<e.z1||z>e.z2)continue;
+    if(e.r){var rx=(e.x2-e.x1)/2,rz=(e.z2-e.z1)/2,a=(x-e.x1-rx)/rx,b=(z-e.z1-rz)/rz;if(a*a+b*b>1)continue;}h=e.top;}
+  return h;
+};
+/* anche Fido: l'altezza in piu si toglie prima dei suoi conti e si rimette dopo */
+function pianoQui(x,z){var h=0;if(PIANI.L)PIANI.L.forEach(function(e){if(!e.v||e.top<=h||x<e.x1||x>e.x2||z<e.z1||z>e.z2)return;if(e.r){var rx=(e.x2-e.x1)/2,rz=(e.z2-e.z1)/2,a=(x-e.x1-rx)/rx,b=(z-e.z1-rz)/rz;if(a*a+b*b>1)return;}h=e.top;});return h;}
+var fidoSu=0,_ufa58=updateFarmAnimals;updateFarmAnimals=function(dt){
+  var d=dogAnimal(),m=d&&d.mesh;if(m)m.position.y-=fidoSu;var r=_ufa58(dt);
+  if(m){var p=m.position,f=[[0,0],[0.26,0],[-0.26,0]],h=0,sn=Math.sin(m.rotation.y),cs=Math.cos(m.rotation.y);if(m.visible&&p.y<0.12)f.forEach(function(q){h=Math.max(h,pianoQui(p.x+sn*q[0],p.z+cs*q[0]));});fidoSu=lerp(fidoSu,h,Math.min(1,dt*12));if(fidoSu<0.0005)fidoSu=0;p.y+=fidoSu;}return r;};
+/* attraversando le porte Punchi segue gradini e soglia, e anche il padrone cammina sopra */
+var _udt58=updateDoorTransit;updateDoorTransit=function(dt){var r=_udt58(dt),p=cat.position;
+  if(r&&p.y<0.3&&!G.parcel){var h=groundHeightAt(p.x,p.z,0.12);if(p.y<h)p.y=h;}return r;};
+var _uo58=updateOwner;updateOwner=function(dt){
+  var r=_uo58(dt),o=owner.position,ai=ownerAI;
+  if(o.y<0.3&&o.y>-0.05&&!G.show&&!(ai.poseAmt>0.02)&&ai.state!=="scene"){var h=Math.min(0.15,groundHeightAt(o.x,o.z,0.06));o.y=Math.abs(h-o.y)<0.002?h:lerp(o.y,h,Math.min(1,dt*14));}
+  return r;};
+
+/* ================= stress =================
+   Sale solo se Punchi viene trascurato: fame, sete, nessun gioco, nessun momento col padrone o con gli animali.
+   Scende facendo proprio queste cose. Niente altro lo fa salire. */
+var SX={av:0,ga:{},crit:0,why:""};
+function sxS(){var s=pxs();if(!s.sx)s.sx={g:0,p:0,a:0};return s.sx;}
+function sxFatto(k,n){if(!G.started||G.intro)return;var s=sxS(),now=performance.now();s[k]=0;if(SX.ga[k]&&now-SX.ga[k]<6000)return;SX.ga[k]=now;G.stress=clamp(G.stress-n,0,100);}
+function sxMotivi(){
+  var s=sxS(),L=[];if(needsReady()){if(G.needs.food<30)L.push(["fame",0.12,"ha fame"]);if(G.needs.water<30)L.push(["sete",0.12,"ha sete"]);}
+  if(s.g>240)L.push(["gioco",0.07,"ha voglia di giocare"]);if(s.p>420)L.push(["padrone",0.05,"vorrebbe stare con "+ownerName()]);
+  if(s.a>600&&visAnimals().length)L.push(["animali",0.05,"sente la mancanza degli animali"]);return L;
+}
+PX.stress=function(dt){
+  if(G.pose==="sleep"||G.sleepScene||G.resting){G.stress=clamp(G.stress-0.5*dt,0,100);return;}
+  var s=sxS();s.g+=dt;s.p+=dt;s.a+=dt;if(inPlayroom(cat.position.x,cat.position.z))s.g=Math.min(s.g,60);
+  var L=sxMotivi(),v=0;L.forEach(function(q){v+=q[1];});G.stress=clamp(G.stress+(v||-0.12)*dt,0,100);SX.why=L.length?L[0][2]:"";
+  /* fame e sete a zero per un po': serve il dottore */
+  if(needsReady()&&(G.needs.food<=0||G.needs.water<=0))SX.crit+=dt;else SX.crit=0;
+  SX.av-=dt;if(SX.av<=0&&v>0&&G.stress>=50&&eventFree()){SX.av=G.stress>=80?45:90;toast((G.stress>=80?"😿 Punchi è molto stressato: ":"😾 Punchi è un po' stressato: ").replace("Punchi",catDisplayName())+L.slice(0,2).map(function(q){return q[2];}).join(" e "),3600);}
+};
+var _mp58=markPlayed;markPlayed=function(){_mp58.apply(this,arguments);if(!inPlayroom(cat.position.x,cat.position.z)||G.action)sxFatto("g",3);else sxS().g=Math.min(sxS().g,60);};
+var _of58=PX.ownerFriend;PX.ownerFriend=function(n){sxFatto("p",6);return _of58.apply(this,arguments);};
+var _oe58=ownerEvent;ownerEvent=function(o){if(o&&!(o.stress>0))sxFatto("p",4);if(o&&o.stress>0)o=Object.assign({},o,{stress:0});return _oe58.call(this,o);};
+var _fa58=finishAnimalDialogue;finishAnimalDialogue=function(){var d=G.animalDialogue;_fa58.apply(this,arguments);if(d)sxFatto("a",6);};
+var _eg58=expGiveGift;expGiveGift=function(){var r=_eg58.apply(this,arguments);if(r!==false)sxFatto("a",6);return r;};
+/* ---------- veterinario: cura solo il motivo per cui ci si va ---------- */
+function vetMotivi(){var L=[];if(G.life<=0)L.push("vita");if(G.stress>=100)L.push("stress");if(SX.crit>45){if(G.needs.food<=0)L.push("fame");if(G.needs.water<=0)L.push("sete");}return L;}
+checkVet=function(){
+  var L=vetMotivi();if(!L.length||(PX.calm||0)<(L[0]==="vita"?40:6)||G.show||G.parcel||G.intro||G.tutorial||G.sleepScene||G.doorTransit||G.stair||PX.stExit||G.ownerDialogue||G.animalDialogue||G.cuddleVideo||tourState||GM||VP.panel||cat.position.y>1.2)return;
+  G.vetWhy=L;startVetShow();
+};
+PX.vetHeal=function(){
+  var L=G.vetWhy&&G.vetWhy.length?G.vetWhy:["vita"],n=G.needs;G.vetWhy=null;SX.crit=0;
+  if(L.indexOf("vita")>=0){G.needs={food:100,water:100,energy:100,fun:100,clean:100};G.life=100;G.litterNeed=null;L=["vita","stress","fame","sete"];n=G.needs;}
+  if(L.indexOf("stress")>=0){G.stress=0;var s=sxS();s.g=s.p=s.a=0;}
+  if(L.indexOf("fame")>=0||L.indexOf("sete")>=0){n.food=100;n.water=100;G.foodPortions=5;G.waterPortions=5;syncBowlAmounts();G.hungerRef=G.thirstRef=100;G.hungryAlert=G.thirstyAlert=false;G.sinceEat=G.sinceDrink=0;}
+  G.lifeMax=100;G.life=Math.max(G.life,60);G.happiness=Math.max(G.happiness,60);G.healthDrainWarned=false;G.vetT=0;
+  return L.indexOf("vita")>=0?" è tornato a casa, come nuovo! ♥":L.indexOf("stress")>=0?" è tornato a casa: stress sparito! ♥":" è tornato a casa: niente più fame né sete! ♥";
+};
+PX.vetFrase=function(){var L=G.vetWhy||[];return L.indexOf("stress")>=0?"è troppo stressato…":L.indexOf("fame")>=0?"non mangia da troppo tempo…":L.indexOf("sete")>=0?"non beve da troppo tempo…":"si sente male…";};
+
+/* ================= topolini: Punchi li raggiunge e li sposta solo con Cerchio ================= */
+/* (la spinta al contatto e tolta in updateToys; qui il topolino non scappa piu quando ci si avvicina) */
+
+/* ================= missioni sempre nuove =================
+   Ogni missione nasce da azioni vere del gioco, combinate con luoghi, quantita, ordine e tempo.
+   Prima di proporla si controlla che sia possibile adesso; le ultime 150 non si ripetono. */
+var MN={ZN:{kitchen:["in cucina","la cucina"],salon:["in salone","il salone"],"double":["in camera matrimoniale","la camera matrimoniale"],single:["in cameretta","la cameretta"],pantry:["nella stanza dei giochi","la stanza dei giochi"],hallway:["in corridoio","il corridoio"],bath1:["nel bagno con la doccia","il bagno con la doccia"],bath2:["nel bagno con la vasca","il bagno con la vasca"],garden:["in giardino","il giardino"]},
+ /* luoghi del giardino: nome, x, z, raggio */
+ PO:{laghetto:["al laghetto",-20,-25.6,3.2],campetto:["al campetto",3,25.75,5],piscina:["alla piscina",-17.85,-7.65,3.9],altalena:["all'altalena",2,-18.4,2.6],cubi:["alla piazzetta dei cubi",-21.5,23.2,3.6],cancello:["al cancello",-30.6,0,2.2],scala:["alla scala a chiocciola",9,-13.75,3.8],banco:["al banco della frutta",-18.3,3.55,2.2],recinti:["ai recinti degli animali",26.6,3.4,5]},z:null,t:0};
+function mnR(a){return a[Math.floor(Math.random()*a.length)];}
+function mnCap(t){return t.charAt(0).toUpperCase()+t.slice(1);}
+function mnQui(){var p=cat.position,L=[];if(p.y>2.5)return ["sopra"];L.push(zoneOf(p.x,p.z));if(L[0]==="garden")Object.keys(MN.PO).forEach(function(k){var q=MN.PO[k];if(dist2d(p.x,p.z,q[1],q[2])<q[3])L.push(k);});return L;}
+function mnDove(z){return MN.ZN[z]?MN.ZN[z][0]:MN.PO[z][0];}
+function mnSalti(z){return platforms.filter(function(c){var x=(c.x1+c.x2)/2,k=(c.z1+c.z2)/2;return !c.noClimb&&c.top>0.24&&c.top<1.05&&(c.x2-c.x1)>0.3&&(c.z2-c.z1)>0.3&&zoneOf(x,k)===z&&!(PX.curvy&&PX.curvy(c));}).length;}
+/* azioni: k evento, z luogo, n quantita, u diversi, id preciso, ok possibile adesso, t testo */
+var MN_A=[
+ {w:3,f:function(){var z=mnR(["kitchen","salon","double","single","pantry","hallway","bath1","bath2","garden"]),n=mnR([3,4,5,6,7,8]);return {k:"paw",z:z,n:n,t:"dai "+n+" zampate "+mnDove(z)};}},
+ {w:2,f:function(){var z=mnR(["kitchen","salon","double","single"]),n=mnR([2,3]);return mnSalti(z)>n+1?{k:"jump",z:z,n:n,u:1,t:"sali su "+n+" punti diversi "+mnDove(z)}:null;}},
+ {w:3,f:function(){var z=mnR(["kitchen","salon","double","single","pantry","hallway","bath1","bath2","garden"]),e=mnR([["happy","Felice"],["sad","Triste"],["sleepy","Sonno"]]);return {k:"meow",id:e[0],z:z,n:1,t:"fai il verso «"+e[1]+"» "+mnDove(z)};}},
+ {w:4,f:function(){var z=mnR(Object.keys(MN.PO));if(z==="recinti"&&!visAnimals().length||z==="scala"&&!VP.upper.built)return null;return {k:"go",id:z,n:1,t:"vai "+mnDove(z)};}},
+ {w:3,f:function(){var z=mnR(["kitchen","salon","double","single","pantry","bath1","bath2"]);return {k:"go",id:z,n:1,t:"vai "+mnDove(z)};}},
+ {w:1,f:function(){var g=Math.random()<0.6,n=mnR([30,40,50,60,70,80,100]);return {k:"walk",z:g?"garden":"casa",n:n,s:"m",t:"cammina per "+n+" metri "+(g?"in giardino":"dentro casa")};}},
+ {w:1,f:function(){var n=mnR([5,6,8,10,12]);return {k:"run",z:"garden",n:n,s:"s",t:"corri per "+n+" secondi in giardino"};}},
+ {w:1,f:function(){var n=mnR([1,2,3]);return {k:"tv",n:n,t:n>1?"guarda "+n+" programmi in TV":"guarda un programma in TV"};}},
+ {w:1,f:function(){var n=mnR([2,3,4,5]);return {k:"bag",n:n,t:"colpisci "+n+" volte il sacco da box"};}},
+ {w:1,f:function(){var n=mnR([2,3,4,5,6]);return {k:"drums",n:n,t:"suona "+n+" colpi di batteria"};}},
+ {w:1,f:function(){return {k:"mirror",n:1,t:"guardati allo specchio"};}},
+ {w:1,f:function(){var n=mnR([1,2,3]);return {k:"goal",n:n,long:1,t:n>1?"segna "+n+" gol nel campetto":"segna un gol nel campetto"};}},
+ {w:1,f:function(){return {k:"mole",n:1,long:1,t:"gioca ad Acchiappa il topolino"};}},
+ {w:1,f:function(){return {k:"F:scratched",n:1,t:"fatti le unghie su un tiragraffi"};}},
+ {w:1,f:function(){return {k:"F:slept",n:1,t:"fai un pisolino"};}},
+ {w:1,f:function(){return {k:"F:tunnel",n:1,t:"attraversa un cilindro"};}},
+ {w:1,f:function(){return {k:"F:swung",n:1,t:"dondolati sull'altalena"};}},
+ {w:1,f:function(){return slideGroup&&slideGroup.visible?{k:"F:slid",n:1,t:"scendi dallo scivolo"}:null;}},
+ {w:1,f:function(){return {k:"F:warmed",n:1,t:"scaldati davanti al camino"};}},
+ {w:1,f:function(){return {k:"F:cuddled",n:1,t:"fatti coccolare da "+ownerName(),pad:1};}},
+ {w:1,f:function(){return {k:"spazzola",n:1,t:"fatti spazzolare da "+ownerName(),pad:1};}},
+ {w:1,f:function(){return {k:"nascosto",n:1,t:"nasconditi in un posto segreto"};}},
+ {w:1,f:function(){return {k:"siepe",n:1,t:"saluta un gatto dei vicini alla siepe"};}},
+ {w:1,f:function(){var n=mnR([1,2]);return needsReady()&&(G.foodPortions||0)>=n?{k:"ate",n:n,t:n>1?"mangia "+n+" porzioni di crocchette":"mangia una porzione di crocchette"}:null;}},
+ {w:1,f:function(){var n=mnR([1,2]);return needsReady()&&(G.waterPortions||0)>=n?{k:"drank",n:n,t:n>1?"bevi "+n+" volte":"bevi un po' d'acqua"}:null;}},
+ {w:4,f:function(){var a=mnR(visAnimals());return a?{k:"talk",id:a.id,n:1,t:"parla con "+animalShortName(a)}:null;}},
+ {w:1,f:function(){return totalLevel()>=3&&myPlots()?{k:"seeds",n:1,long:1,t:"pianta un seme nell'orto"}:null;}},
+ {w:1,f:function(){return visAnimals().length?{k:"gift",n:1,long:1,t:"fai un dono a un animale"}:null;}},
+ {w:1,f:function(){return LF.on?{k:"mucchi",n:1,t:"tuffati in un mucchio di "+(LF.on==="P"?"petali":"foglie")}:null;}}
+];
+function mnAz(no){for(var g=0;g<40;g++){var T=0,i;MN_A.forEach(function(q){T+=q.w;});var r=Math.random()*T;for(i=0;(r-=MN_A[i].w)>0;)i++;var a=MN_A[i].f();if(a&&!(no&&no[a.k]))return a;}return null;}
+function mnFirma(q,T){return q.map(function(a){return [a.k,a.z||"",a.id||"",a.n].join(".");}).join("|")+(T?"@":"");}
+function mnCrea(){
+  var s=pxs(),H=Array.isArray(s.mh)?s.mh:(s.mh=[]),usi={};
+  /* mai la stessa azione di quelle in corso o appena finite */
+  MIS.a.concat(MIS.d).forEach(function(m){(m.q||[]).forEach(function(a){if(!/^(go|talk)$/.test(a.k))usi[a.k]=1;});if(/^n_/.test(m.f))usi[m.f.slice(2)]=1;else usi["F:"+m.f]=1;});
+  for(var g=0;g<60;g++){
+    var r=Math.random(),q=[],t="",T=0,pay=5,a,b;
+    if(r<0.26){a=mnAz(usi);if(!a||a.k==="go"&&MN.ZN[a.id])continue;q=[a];t=mnCap(a.t);pay=a.long?10:5;}
+    else if(r<0.70){a=mnAz(usi);if(!a)continue;var n2=Object.assign({},usi);n2[a.k]=1;b=mnAz(n2);if(!b||a.id&&a.id===b.id)continue;q=[a,b];t=mnCap(a.t)+", poi "+b.t;pay=a.long||b.long?15:10;}
+    else if(r<0.88){var L=Object.keys(MN.ZN).filter(function(z){return z!=="hallway"&&z!=="garden";}).concat(Object.keys(MN.PO).filter(function(z){return z!=="recinti"&&z!=="scala";})),C=[],n=mnR([3,3,4]);while(C.length<n){var z=mnR(L);if(C.indexOf(z)<0)C.push(z);}
+      C.sort(function(x,y){return (MN.PO[x]?1:0)-(MN.PO[y]?1:0);});q=C.map(function(z){return {k:"go",id:z,n:1,t:"vai "+mnDove(z)};});t="Fai il giro in ordine: "+C.map(mnDove).join(", ");pay=10;}
+    else{a=mnR(Object.keys(MN.PO).filter(function(z){return z!=="recinti"&&z!=="scala";}));b=mnR(["kitchen","salon","double","single","pantry","bath1","bath2"].concat(Object.keys(MN.PO).filter(function(z){return z!=="recinti"&&z!=="scala"&&z!==a;})));
+      var A=MN.PO[a],B=MN.PO[b]||[0].concat(mnCentro(b)),d=Math.abs(A[1]-B[1])+Math.abs(A[2]-B[2]);T=Math.ceil((30+d*1.1+(MN.ZN[b]?25:0))/10)*10;q=[{k:"go",id:a,n:1,t:"vai "+mnDove(a)},{k:"go",id:b,n:1,t:"vai "+mnDove(b)}];t="Vai "+mnDove(a)+" e da lì arriva "+mnDove(b)+" in "+T+" secondi";pay=15;}
+    var f=mnFirma(q,T);if(H.indexOf(f)>=0||MIS.a.some(function(m){return m.q&&m.q.length&&m.q[0].k===q[0].k&&m.q[0].k!=="go"&&m.q[0].k!=="talk";}))continue;
+    H.push(f);while(H.length>150)H.shift();s.mi=(s.mi||0)+1;
+    var N=0;q.forEach(function(a){N+=a.n;delete a.long;});return {f:"v"+pay+"_"+s.mi,t:t,q:q,i:0,k:0,T:T,n:N,c:0,s:[],at:performance.now(),fresh:true};}
+  return null;
+}
+function mnCentro(z){return {kitchen:[-11.5,-6],salon:[-0.6,-6],"double":[11,-6],single:[-11.5,6],pantry:[-1,6.5],bath1:[7.2,4.2],bath2:[12.3,4.2]}[z]||[0,0];}
+/* un evento del gioco: fa avanzare il passo in corso */
+function mnEv(k,n,id){
+  if(!G.started||G.intro)return;
+  for(var j=0;j<MIS.a.length;j++){var m=MIS.a[j];if(!m.q)continue;var a=m.q[m.i];if(!a||a.k!==k)continue;
+    if(a.id!=null&&String(id)!==a.id)continue;
+    if(a.z){var L=mnQui();if(a.z==="casa"?L[0]==="garden"||L[0]==="sopra":L.indexOf(a.z)<0)continue;}
+    if(a.u){id=String(id);if(m.s.indexOf(id)>=0)continue;m.s.push(id);m.k=m.s.length;}else m.k+=n;
+    if(m.k>=a.n-1e-6){m.i++;m.k=0;m.s=[];if(m.T&&m.i===1){m.tt=m.T;toast("⏱️ Via! Hai "+m.T+" secondi per arrivare "+mnDove(m.q[1].id),2600);}
+      else if(m.i<m.q.length){SFX.pop();toast("✓ Fatto! Ora "+m.q[m.i].t,2600);}}
+    var c=0;for(var i=0;i<m.i;i++)c+=m.q[i].n;m.c=c+m.k;
+    if(m.i>=m.q.length){misDone(j);return;}
+    if(VP.panel==="missions")misSync(m);return;}
+}
+var _pc58=PX.count;PX.count=function(k,n,id){_pc58(k,n,id);mnEv(k,n==null?1:n,id);};
+var _sf58=setFlag,mnF={};setFlag=function(f){var now=performance.now(),l=mnF[f]||0;mnF[f]=now;if(now-l>2000)mnEv("F:"+f,1);return _sf58(f);};
+/* arrivare in un posto conta quando ci si entra; il tempo delle prove scorre solo giocando */
+function mnTick(dt){
+  if(!G.started||G.intro||G.paused||G.show)return;
+  MIS.a.forEach(function(m){if(m.T&&m.i===1){m.tt=(m.tt==null?m.T:m.tt)-dt;if(m.tt<=0){m.i=0;m.k=0;m.c=0;m.tt=null;toast("⏱️ Tempo scaduto: riparti da "+mnDove(m.q[0].id).replace(/^al /,"il ").replace(/^alla /,"la ").replace(/^all'/,"l'"),3000);if(VP.panel==="missions")misSync(m);}}});
+  if((MN.t-=dt)>0)return;MN.t=0.3;if(G.doorTransit)return;var L=mnQui(),o=MN.z;MN.z=L;if(o)L.forEach(function(z){if(o.indexOf(z)<0)mnEv("go",1,z);});
+  /* se una missione non si puo piu fare (animale via, ciotola vuota), se ne prende un'altra senza dire niente */
+  if((MN.v=(MN.v||0)+1)%30===0)MIS.a.forEach(function(m,j){if(!m.q||mnOk(m))return;var n=misPick();if(n)MIS.a[j]=n;});
+}
+function mnOk(m){return m.q.slice(m.i).every(function(a){if(a.k==="talk")return visAnimals().some(function(x){return x.id===a.id;});if(a.k==="ate")return (G.foodPortions||0)>0||VP.coins>=5;if(a.k==="drank")return (G.waterPortions||0)>0||VP.coins>=5;if(a.k==="seeds")return myPlots()>0;if(a.k==="gift")return visAnimals().length>0;if(a.k==="mucchi")return !!LF.on;if(a.k==="F:slid")return !!(slideGroup&&slideGroup.visible);return true;});}
+var _uf58=updateFx;updateFx=function(dt){_uf58(dt);mnTick(dt);if(!PIANI.L&&G.started&&!G.intro)pianiRaccogli();else if(PIANI.L&&(PIANI.t-=dt)<0){PIANI.t=3;pianiMisura();}};
+/* le prime missioni sono quelle guidate, una alla volta; tutte le altre sono sempre nuove */
+var _mp58b=misPick;
+misPick=function(){
+  if(VP.missions<2)return _mp58b();
+  var used={};MIS.a.forEach(function(m){used[m.f]=1;});
+  if(!MIS.a.some(function(m){return !m.q&&!/^n_/.test(m.f);})){var g=quests.filter(function(q){return q.flag!=="never"&&!G.flags[q.flag]&&!used[q.flag]&&misOk(q.flag);})[0];if(g&&Math.random()<0.5)return {f:g.flag,t:g.text,at:performance.now(),fresh:true};}
+  return mnCrea()||_mp58b();
+};
+var _mc58=missionCoinValue;missionCoinValue=function(f){var m=/^v(\d+)_/.exec(f||"");return m?+m[1]:_mc58(f);};
+var _mn58=misNum;misNum=function(m){return m.q&&m.q.length>1?Math.min(m.i,m.q.length)+"/"+m.q.length:m.q&&m.q[0].s?Math.floor(m.c)+"/"+m.n+" "+m.q[0].s:_mn58(m);};
+misSave=function(){function k(m){var o={f:m.f,t:m.t,n:m.n,c:m.c,s:m.s};if(m.q){o.q=m.q;o.i=m.i;o.k=m.k;o.T=m.T;}return o;}return {a:MIS.a.map(k),d:MIS.d.map(k)};};
+var _ml58=misLoad;misLoad=function(s){
+  function v(m){if(!m||!/^v\d+_\d+$/.test(m.f||"")||!Array.isArray(m.q)||!m.q.length)return null;
+    var q=m.q.slice(0,4).map(function(a){return {k:String(a.k),z:a.z?String(a.z):undefined,id:a.id!=null?String(a.id):undefined,n:clamp(Math.round(+a.n||1),1,200),u:a.u?1:undefined,s:a.s?String(a.s):undefined,t:String(a.t||"").slice(0,120)};});
+    if(q.some(function(a){return a.z&&a.z!=="casa"&&!MN.ZN[a.z]&&!MN.PO[a.z]||a.k==="go"&&!MN.ZN[a.id]&&!MN.PO[a.id];}))return null;
+    var N=0;q.forEach(function(a){N+=a.n;});var i=clamp(Math.floor(+m.i||0),0,q.length-1);if(+m.T&&i===1)i=0;var c=0;for(var j=0;j<i;j++)c+=q[j].n;return {f:m.f,t:String(m.t||"").slice(0,200),q:q,i:i,k:0,T:+m.T||0,n:N,c:c,s:[],at:0};}
+  function L(l){return (Array.isArray(l)?l:[]).slice(0,3).map(function(m){if(m&&/^v\d/.test(m.f||""))return v(m);_ml58({a:[m],d:[]});return MIS.a[0]||null;}).filter(Boolean);}
+  var a=L(s&&s.a),d=L(s&&s.d);MIS={a:a,d:d};MN.z=null;
+};
+/* chi ha gia superato l'inizio cambia subito le missioni ripetitive rimaste nel salvataggio */
+var _ald58=applyLoadedData;applyLoadedData=function(d){var r=_ald58(d);SX.crit=0;SX.av=20;PIANI.L=null;
+  if(VP.missions>=2&&!pxs().mn){pxs().mn=1;var g=MIS.a.filter(function(m){return !m.q&&quests.some(function(q){return q.flag===m.f&&!G.flags[q.flag];});}).slice(0,1);MIS.a=g;MIS.d=[];misFill();}
+  return r;};
 
 await window.__vpYield();
 window.__vpTest={

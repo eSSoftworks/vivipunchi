@@ -25,7 +25,7 @@
     if(k>=1&&dismissed)clearInterval(timer);}
   window.__vpProg=function(k){prog(0.62+0.38*k);};
   window.__vpYield=function(){
-    yields++;prog(0.62*Math.min(1,yields/168));
+    yields++;prog(0.62*Math.min(1,yields/169));
     var now=performance.now();
     if(now-lastYield<8)return Promise.resolve();
     lastYield=now;
