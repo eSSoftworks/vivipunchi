@@ -1,0 +1,35 @@
+{
+ "name": "viviPunchi",
+ "short_name": "viviPunchi",
+ "description": "La giornata di Punchi, un gatto molto speciale: casa, giardino, missioni e coccole.",
+ "lang": "it",
+ "display": "standalone",
+ "orientation": "landscape",
+ "background_color": "#a9d9f2",
+ "theme_color": "#a9d9f2",
+ "icons": [
+  {
+   "src": "icona-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icona-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "icona-android-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ],
+ "display_override": [
+  "fullscreen",
+  "standalone"
+ ],
+ "id": "./",
+ "start_url": "./",
+ "scope": "./"
+}

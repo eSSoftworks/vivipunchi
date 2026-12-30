@@ -1,0 +1,6 @@
+var C="vivipunchi-202612292345",F=["./", "index.html", "manifest.webmanifest", "icona-192.png", "icona-180.png", "icona-512.png", "css/stile1.css?v=202612292345", "css/stile2.css?v=202612292345", "css/stile3.css?v=202612292345", "js/01-orientamento.js?v=202612292345", "js/02-avvio-logo.js?v=202612292345", "js/03-web-app.js?v=202612292345", "js/04-avvio-tasti.js?v=202612292345", "js/05-chiusura.js?v=202612292345", "js/06-scorrimento.js?v=202612292345", "js/07-three.js?v=202612292345", "js/08-gioco.js?v=202612292345"];
+self.addEventListener("install",function(e){e.waitUntil(caches.open(C).then(function(c){return c.addAll(F);}).then(function(){return self.skipWaiting();}));});
+self.addEventListener("activate",function(e){e.waitUntil(caches.keys().then(function(k){return Promise.all(k.filter(function(n){return n!==C;}).map(function(n){return caches.delete(n);}));}).then(function(){return self.clients.claim();}));});
+self.addEventListener("fetch",function(e){var r=e.request,u=new URL(r.url);if(r.method!=="GET"||u.origin!==location.origin)return;
+  if(r.mode==="navigate"){e.respondWith(fetch(r).then(function(a){var b=a.clone();caches.open(C).then(function(c){c.put("index.html",b);});return a;}).catch(function(){return caches.match("index.html");}));return;}
+  e.respondWith(caches.match(r).then(function(a){return a||fetch(r);}));});
